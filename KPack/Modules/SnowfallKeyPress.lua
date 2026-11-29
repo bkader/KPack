@@ -609,7 +609,10 @@ core:AddModule("SnowfallKeyPress", "Allows you to cast your spells on key down i
 	-- in combat because IsProtected() can return nil for VehicleMenuBar/BonusActionBarFrame),
 	-- a secure state driver tracks the current bar and rewrites the macro as soon as it changes.
 	local VEHICLE_BUTTONS = VEHICLE_MAX_ACTIONBUTTONS or 6
-	local ACTIONBAR_STATE_DRIVER = "[vehicleui] vehicle; [bonusbar] bonus; normal"
+	-- bonus bars are listed explicitly (a bare [bonusbar] is not reliable on 3.3.5, e.g. priest Shadowform).
+	-- Forms (1-4) only swap the bar while on page 1, like Blizzard's BonusActionBar; possess (5) always does.
+	local ACTIONBAR_STATE_DRIVER = "[vehicleui] vehicle; [bonusbar:5] bonus; " ..
+		"[actionbar:1,bonusbar:1][actionbar:1,bonusbar:2][actionbar:1,bonusbar:3][actionbar:1,bonusbar:4] bonus; normal"
 	local ACTIONBAR_ONSTATE = string.format([[
 		local id = self:GetAttribute("snowfall-actionid")
 		if not id then return end
