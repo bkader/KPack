@@ -179,14 +179,18 @@ core:AddModule("Dark Mode", function(L)
 			elseif btn.action then
 				t:Hide()
 			end
-			local _SetVertexColor = t.SetVertexColor
-			t.SetVertexColor = function(self, r, g, b, a)
+			-- Post-hook seguro en vez de reemplazar el metodo: reemplazarlo ensuciaba (taint)
+			-- ActionButton_Update y Blizzard no podia mostrar la barra/PlayerFrame al salir
+			-- de un vehiculo en combate (ej. canones de Barcos en ICC).
+			local recoloring
+			hooksecurefunc(t, "SetVertexColor", function(self)
+				if recoloring then return end
 				if btn.action and IsEquippedAction(btn.action) then
-					_SetVertexColor(self, config.colors.equipped.r or 0, config.colors.equipped.g or 1, config.colors.equipped.b or 0, config.colors.equipped.a or 0.65)
-				else
-					_SetVertexColor(self, r, g, b, a)
+					recoloring = true
+					self:SetVertexColor(config.colors.equipped.r or 0, config.colors.equipped.g or 1, config.colors.equipped.b or 0, config.colors.equipped.a or 0.65)
+					recoloring = nil
 				end
-			end
+			end)
 		end
 
 		-- position cooldown

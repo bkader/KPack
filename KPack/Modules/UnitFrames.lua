@@ -346,8 +346,22 @@ core:AddModule("UnitFrames", "Improve the standard blizzard unitframes without g
 		DB = core.char.UnitFrames
 	end
 
+	local initialized
 	function UFI:Initialize()
-		if InCombatLockdown() then return end
+		if InCombatLockdown() then
+			-- /reload o entrada en combate: reintentar al salir de combate
+			-- (antes no se reintentaba y los marcos quedaban sin el estilo de KPack)
+			UFI:RegisterEvent("PLAYER_REGEN_ENABLED")
+			return
+		end
+
+		-- los hooks se ponen una sola vez (antes se duplicaban en cada pantalla de carga)
+		if initialized then
+			__PlayerFrame_ToPlayerArt()
+			__PartyMemberFrame_Style()
+			return
+		end
+		initialized = true
 
 		-- Generic status text hook and instantly update player
 		hooksecurefunc("TextStatusBar_UpdateTextString", __TextStatusBar_UpdateTextString)
@@ -657,6 +671,16 @@ core:AddModule("UnitFrames", "Improve the standard blizzard unitframes without g
 
 	function UFI:PLAYER_ENTERING_WORLD()
 		UFI:Initialize()
+	end
+
+	function UFI:PLAYER_REGEN_ENABLED()
+		UFI:UnregisterEvent("PLAYER_REGEN_ENABLED")
+		UFI:Initialize()
+		UFI:ApplySettings(DB)
+		if UnitExists("target") then
+			__TargetFrame_Update(TargetFrame)
+			__TargetFrame_CheckClassification(TargetFrame)
+		end
 	end
 
 	-- Event listener to make sure we've loaded our settings and thta we apply them
