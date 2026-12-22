@@ -47,9 +47,12 @@ core:AddModule("BuffFrame", "Lightweight, it modifies your buff and debuff frame
 	-- we makd sure to change the way duration looks.
 	local ceil, mod = math.ceil, mod
 
-	local origSecondsToTimeAbbrev = _G.SecondsToTimeAbbrev
-	local function SecondsToTimeAbbrevHook(seconds)
-		origSecondsToTimeAbbrev(seconds)
+	-- Modificado 2026-12-20: antes se reemplazaban funciones y variables globales de Blizzard
+	-- (SecondsToTimeAbbrev, BuffFrame_UpdateAllBuffAnchors, BUFF_ROW_SPACING, BUFFS_PER_ROW).
+	-- Blizzard las usa al cambiar el marco del jugador al subir/bajar de un vehiculo, y eso
+	-- ensuciaba (taint) todo el cambio de barras: en combate quedaba bloqueado (Barcos, ICC).
+	-- Ahora solo hay hooks posteriores (hooksecurefunc) y no se escribe nada de Blizzard.
+	local function FormatDuration(seconds)
 		if seconds >= 86400 then
 			return "|cffffffff%dd|r", ceil(seconds / 86400)
 		elseif seconds >= 3600 then
@@ -59,7 +62,11 @@ core:AddModule("BuffFrame", "Lightweight, it modifies your buff and debuff frame
 		end
 		return "|cffffffff%d|r", seconds
 	end
-	_G.SecondsToTimeAbbrev = SecondsToTimeAbbrevHook
+	hooksecurefunc("AuraButton_UpdateDuration", function(button, timeLeft)
+		if SHOW_BUFF_DURATIONS == "1" and timeLeft then
+			button.duration:SetFormattedText(FormatDuration(timeLeft))
+		end
+	end)
 	BuffFrame:SetScript("OnUpdate", nil)
 
 	-- Style temporary enchants first:
@@ -147,16 +154,73 @@ core:AddModule("BuffFrame", "Lightweight, it modifies your buff and debuff frame
 		end
 	end
 
-	local Old_BuffFrame_UpdateAllBuffAnchors = BuffFrame_UpdateAllBuffAnchors
-	function BuffFrame_UpdateAllBuffAnchors()
-		_G.BUFF_ROW_SPACING = 5
-		_G.BUFFS_PER_ROW = DB.iconPerRow or 8
-		Old_BuffFrame_UpdateAllBuffAnchors()
+	local ROW_SPACING = 5
+
+	-- same layout as Blizzard's BuffFrame_UpdateAllBuffAnchors, with our spacing and icons per row
+	local function Our_UpdateAllBuffAnchors()
+		if not DB then return end
+		local perRow = DB.iconPerRow or 8
+		local slack = BuffFrame.numEnchants
+		if BuffFrame.numConsolidated > 0 then
+			slack = slack + 1
+		end
+
+		local numBuffs, previousBuff, aboveBuff = 0, nil, nil
+		for i = 1, BUFF_ACTUAL_DISPLAY do
+			local buff = _G["BuffButton" .. i]
+			if buff and not buff.consolidated then
+				numBuffs = numBuffs + 1
+				local index = numBuffs + slack
+				buff:ClearAllPoints()
+				if index > 1 and mod(index, perRow) == 1 then
+					buff:SetPoint("TOP", index == perRow + 1 and ConsolidatedBuffs or aboveBuff, "BOTTOM", 0, -ROW_SPACING)
+					aboveBuff = buff
+				elseif index == 1 then
+					buff:SetPoint("TOPRIGHT", BuffFrame, "TOPRIGHT", 0, 0)
+				elseif numBuffs == 1 then
+					buff:SetPoint("TOPRIGHT", BuffFrame.numEnchants > 0 and TemporaryEnchantFrame or ConsolidatedBuffs, "TOPLEFT", -5, 0)
+				else
+					buff:SetPoint("RIGHT", previousBuff, "LEFT", -5, 0)
+				end
+				previousBuff = buff
+			end
+		end
 	end
+	hooksecurefunc("BuffFrame_UpdateAllBuffAnchors", Our_UpdateAllBuffAnchors)
+
+	-- same as Blizzard's DebuffButton_UpdateAnchors, with our spacing and icons per row
+	hooksecurefunc("DebuffButton_UpdateAnchors", function(buttonName, index)
+		local buff = _G[buttonName .. index]
+		if not DB or not buff then return end
+		local perRow = DB.iconPerRow or 8
+
+		if index == 1 then
+			local numBuffs = BUFF_ACTUAL_DISPLAY + BuffFrame.numEnchants
+			if BuffFrame.numConsolidated > 0 then
+				numBuffs = numBuffs - BuffFrame.numConsolidated + 1
+			end
+			local rows = math.max(ceil(numBuffs / perRow), 1)
+			local offset = rows * (ROW_SPACING + TempEnchant1:GetHeight())
+			if rows == 1 then
+				offset = offset + ROW_SPACING
+			end
+			buff:SetPoint("TOPRIGHT", ConsolidatedBuffs, "BOTTOMRIGHT", 0, -offset)
+			return
+		end
+
+		if perRow ~= BUFFS_PER_ROW then
+			buff:ClearAllPoints()
+		end
+		if mod(index, perRow) == 1 then
+			buff:SetPoint("TOP", _G[buttonName .. (index - perRow)], "BOTTOM", 0, -ROW_SPACING)
+		else
+			buff:SetPoint("RIGHT", _G[buttonName .. (index - 1)], "LEFT", -5, 0)
+		end
+	end)
 
 	local function Our_TempEnchantButton_OnUpdate(self, elapsed)
 		if BuffFrame.numEnchants > 0 then
-			TemporaryEnchantFrame:SetWidth((DB.buffSize * BuffFrame.numEnchants) + (BUFF_ROW_SPACING * (BuffFrame.numEnchants - 1)))
+			TemporaryEnchantFrame:SetWidth((DB.buffSize * BuffFrame.numEnchants) + (ROW_SPACING * (BuffFrame.numEnchants - 1)))
 		end
 	end
 
@@ -250,7 +314,7 @@ core:AddModule("BuffFrame", "Lightweight, it modifies your buff and debuff frame
 				DB[i[#i]] = val
 				PLAYER_ENTERING_WORLD(i[#i])
 				if i[#i] == "iconPerRow" then
-					BuffFrame_UpdateAllBuffAnchors()
+					Our_UpdateAllBuffAnchors()
 				end
 			end,
 			args = {
